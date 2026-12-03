@@ -1,0 +1,5 @@
+{"cars":[
+ {"brand":"Hot Wheels","casting_name":"Bone Shaker","series":"HW Flames","year":"2023","colour":"matte black with flames","notes":"loose, 5-spoke wheels","confidence":"high","box":{"x_min":40,"y_min":320,"x_max":330,"y_max":560}},
+ {"brand":"Hot Wheels","casting_name":"Twin Mill","series":"","year":"","colour":"orange","notes":"loose, partly hidden","confidence":"low","box":{"x_min":380,"y_min":300,"x_max":620,"y_max":560}},
+ {"brand":"Maisto","casting_name":"Porsche 911 GT3 RS","series":"Fresh Metal","year":"","colour":"white","notes":"loose","confidence":"medium","box":{"x_min":660,"y_min":330,"x_max":960,"y_max":580}}
+]}
