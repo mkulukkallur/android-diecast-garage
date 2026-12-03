@@ -45,6 +45,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     // Claude API (official Anthropic Java SDK, used from Kotlin)
     implementation("com.anthropic:anthropic-java:3.17.0")

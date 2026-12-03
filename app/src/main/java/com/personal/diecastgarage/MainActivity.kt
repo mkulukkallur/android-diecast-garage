@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personal.diecastgarage.ui.GarageScreen
 import com.personal.diecastgarage.ui.ScanStateDialogs
 import com.personal.diecastgarage.ui.SettingsScreen
+import com.personal.diecastgarage.ui.ValuationDialogs
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -39,6 +40,7 @@ class MainActivity : ComponentActivity() {
                 val cars by vm.cars.collectAsStateWithLifecycle()
                 val scan by vm.scan.collectAsStateWithLifecycle()
                 val hasKey by vm.hasKey.collectAsStateWithLifecycle()
+                val valuation by vm.valuation.collectAsStateWithLifecycle()
                 var showSettings by rememberSaveable { mutableStateOf(false) }
 
                 // The camera app writes to a fixed file in our cache, shared through the FileProvider.
@@ -59,6 +61,10 @@ class MainActivity : ComponentActivity() {
                         hasKey = hasKey,
                         keyHint = vm.keyHint(),
                         opusFallback = vm.settings.opusFallback,
+                        valueWebSearch = vm.settings.valueWebSearch,
+                        valueThreshold = vm.settings.valueSearchThreshold,
+                        onValueWebSearch = { vm.settings.valueWebSearch = it },
+                        onValueThreshold = { vm.settings.valueSearchThreshold = it },
                         onSaveKey = vm::saveApiKey,
                         onOpusFallback = { vm.settings.opusFallback = it },
                         onBack = { showSettings = false },
@@ -72,8 +78,9 @@ class MainActivity : ComponentActivity() {
                             pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                         onOpenSettings = { showSettings = true },
-                        onUpdate = { vm.updateCar(it) },
+                        onUpdate = { car, manual -> vm.updateCar(car, manual) },
                         onDelete = { vm.deleteCar(it) },
+                        onValue = { all -> vm.prepareValuation(all) },
                     )
                 }
                 ScanStateDialogs(
@@ -82,6 +89,7 @@ class MainActivity : ComponentActivity() {
                     onCancelReview = vm::cancelReview,
                     onDismiss = vm::dismissScanMessage,
                 )
+                ValuationDialogs(state = valuation, onConfirm = vm::runValuation, onDismiss = vm::dismissValuation)
             }
         }
     }

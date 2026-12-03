@@ -2,7 +2,7 @@
 
 A personal Android app for a 1:64 die-cast collection (Hot Wheels, Matchbox, Maisto and others).
 Photograph one or more cars; Claude identifies each one; you confirm, edit or skip each car; it goes into a
-"virtual garage" stored on the phone.
+"virtual garage" stored on the phone. On demand, Claude estimates what the garage is worth from public sales data.
 
 ## How identification works
 
@@ -27,6 +27,34 @@ car sent to Opus. The app shows an estimate after each scan.
 Grid of cards with the cropped photo, model, brand, year, series, colour and notes. Search box (matches
 any of those fields), brand filter chips, tap a card to edit or delete it. Everything (database and photos)
 is in the app's private storage. Uninstalling the app deletes it.
+
+## Garage value
+
+Tap **Update values** in the summary card above the grid. The app values every car that is new, was edited,
+or was last valued more than 90 days ago, assuming each car is **loose and in very good condition**, in USD.
+Nothing is valued automatically when you add a car, so you control when you spend money. A confirmation shows
+how many cars will be valued and a rough cost before anything is sent.
+
+1. **Quick estimate** for each car with Claude Sonnet 5.5, from the saved identification only (no photo),
+   25 cars per request: about **$0.002 per car**. Claude also flags cars that might be worth more
+   (Treasure Hunts, Super Treasure Hunts, Red Line Club and other premium releases, early Redlines, rare versions).
+2. **Web check** for flagged cars and any car estimated at or above a threshold ($5 by default):
+   Claude uses Anthropic's web search tool to look up recent sold prices (eBay sold listings, hobbyDB,
+   collector price guides) and returns a low–high range with the pages it used: about **$0.05–0.10 per car**.
+
+For a 200-car garage where about 30 cars get the web check, a full run costs roughly $2–4. Later runs only
+cover new, edited or stale cars. **Re-value all** refreshes everything except values you set yourself.
+
+The summary card shows the total range, how many cars are valued and when. Each card shows its range
+(`est.` = quick estimate, `sales` = web check, `set by you` = manual). Sort by value from the sort menu.
+Open a car to see the note and source links, or to type your own value. Values you type are never overwritten.
+Editing a car's identification marks it for re-valuing.
+
+In **Settings → Valuation** you can turn the web check off (estimates only) or change the threshold ($3–$20).
+
+Caveats: version matters (the same casting can be $1 or $30 depending on colour, wheels or Treasure Hunt status),
+so values are only as good as the identification and notes. Very common or obscure cars may have few sales,
+giving a wide range or an estimate only. Treat the total as a guide, not an appraisal.
 
 ## Getting a Claude API key
 
@@ -90,12 +118,15 @@ $env:JAVA_HOME = "C:\Program Files\jdk-23.0.2"
 Gradle 8.10.2, AGP 8.7.3, Kotlin 2.0.21, compileSdk 35, minSdk 26. Main libraries: Anthropic Java SDK 3.17.0,
 Jetpack Compose (Material 3), Room, androidx.security-crypto, Coil.
 
-`CarIdentifierTest` runs the real SDK against a local fake API (OkHttp MockWebServer) with canned replies in
-`app/src/test/resources`. It checks the Sonnet → Opus flow, the request shape and the cost estimate without a key.
+`CarIdentifierTest` and `GarageValuerTest` run the real SDK against a local fake API (OkHttp MockWebServer) with
+canned replies. They check the Sonnet → Opus flow, the estimate → web-check flow (including a paused search turn
+and cited sources), the request shapes and the cost estimates without a key. The Room schemas are exported
+to `app/schemas` (v2 adds the value columns; existing garages are migrated in place).
 
 ## Code map
 
 - `scan/CarIdentifier.kt`: prompts, JSON schema, the Sonnet → Opus logic, cost estimate.
+- `valuation/GarageValuer.kt`: quick estimates in batches, then web-search checks; sources and cost.
 - `scan/PhotoTools.kt`: EXIF rotation, scaling, cropping, saving crops.
 - `data/Car.kt`: Room database. `data/SettingsStore.kt`: encrypted key storage.
 - `MainViewModel.kt`: scan / review state. `ui/`: Compose screens and dialogs.

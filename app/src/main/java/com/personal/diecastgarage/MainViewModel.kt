@@ -14,6 +14,10 @@ import com.personal.diecastgarage.scan.CarIdentifier
 import com.personal.diecastgarage.scan.DemoScan
 import com.personal.diecastgarage.scan.PhotoTools
 import com.personal.diecastgarage.scan.ScanResult
+import com.personal.diecastgarage.valuation.CarToValue
+import com.personal.diecastgarage.valuation.CarValue
+import com.personal.diecastgarage.valuation.GarageValuer
+import com.personal.diecastgarage.valuation.ValueMethod
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,6 +41,14 @@ sealed interface ScanState {
     data class Failed(val message: String) : ScanState
 }
 
+sealed interface ValuationState {
+    data object Idle : ValuationState
+    /** Asks before spending money: how many cars, and a rough cost range. */
+    data class Confirm(val cars: List<Car>, val all: Boolean, val costLow: Double, val costHigh: Double) : ValuationState
+    data class Working(val message: String) : ValuationState
+    data class Done(val message: String) : ValuationState
+}
+
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = GarageDb.get(app).cars()
     val settings = SettingsStore(app)
@@ -50,6 +62,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val hasKey: StateFlow<Boolean> = _hasKey.asStateFlow()
 
     private var scanJob: Job? = null
+
+    private val _valuation = MutableStateFlow<ValuationState>(ValuationState.Idle)
+    val valuation: StateFlow<ValuationState> = _valuation.asStateFlow()
+    private var valuationJob: Job? = null
+
+    /**
+     * Picks the cars to value and asks for confirmation. Manual values are never touched.
+     * all = false: only cars never valued, edited since, or valued more than [SettingsStore.valueStaleDays] ago.
+     */
+    fun prepareValuation(all: Boolean) {
+        val staleBefore = System.currentTimeMillis() - settings.valueStaleDays * 24L * 3600 * 1000
+        val list = cars.value.filter { c ->
+            c.valueMethod != ValueMethod.MANUAL && (all || c.valuedAt == null || c.valuedAt < staleBefore)
+        }
+        if (list.isEmpty()) {
+            _valuation.value = ValuationState.Done(
+                if (cars.value.isEmpty()) "The garage is empty."
+                else "All values are up to date (valued in the last ${settings.valueStaleDays} days). " +
+                    "Use \"Re-value all\" to refresh anyway."
+            )
+            return
+        }
+        val n = list.size
+        // Quick estimate ~$0.002/car; typically 10-30% of cars get a web check at ~$0.05-0.10 each.
+        val (lo, hi) = if (settings.valueWebSearch) (n * 0.002 + n * 0.10 * 0.05) to (n * 0.004 + n * 0.30 * 0.10)
+        else (n * 0.002) to (n * 0.004)
+        _valuation.value = ValuationState.Confirm(list, all, lo, hi)
+    }
+
+    fun runValuation() {
+        val confirm = _valuation.value as? ValuationState.Confirm ?: return
+        val key = settings.apiKey ?: run {
+            _valuation.value = ValuationState.Done("Add your Anthropic API key in Settings first.")
+            return
+        }
+        valuationJob?.cancel()
+        valuationJob = viewModelScope.launch {
+            _valuation.value = ValuationState.Working("Starting…")
+            try {
+                val summary = withContext(Dispatchers.IO) {
+                    val client = AnthropicOkHttpClient.builder().apiKey(key).build()
+                    try {
+                        GarageValuer(
+                            client,
+                            webSearch = settings.valueWebSearch,
+                            searchThreshold = settings.valueSearchThreshold.toDouble(),
+                        ).value(
+                            confirm.cars.map { CarToValue(it.id, it.brand, it.castingName, it.series, it.year, it.colour, it.notes) },
+                            onProgress = { _valuation.value = ValuationState.Working(it) },
+                            onResult = { v -> saveValue(v) },
+                        )
+                    } finally {
+                        client.close()
+                    }
+                }
+                val problems = if (summary.problems.isEmpty()) "" else "\n\nNot valued: " + summary.problems.joinToString("; ")
+                _valuation.value = ValuationState.Done(
+                    "Valued ${summary.valued} of ${confirm.cars.size} car(s); ${summary.searched} checked against web sales. " +
+                        "Cost about $" + String.format(java.util.Locale.US, "%.2f", summary.costUsd) + "." + problems
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _valuation.value = ValuationState.Done("Valuation failed: ${e.message ?: e}")
+            }
+        }
+    }
+
+    private suspend fun saveValue(v: CarValue) {
+        val car = dao.byId(v.id) ?: return
+        if (car.valueMethod == ValueMethod.MANUAL) return // edited by hand while running
+        dao.update(
+            car.copy(
+                valueLow = v.low, valueHigh = v.high, valueMethod = v.method, valueNote = v.note,
+                valueSources = v.sources.joinToString("\n"), valuedAt = System.currentTimeMillis(),
+            )
+        )
+    }
+
+    fun dismissValuation() {
+        if (_valuation.value is ValuationState.Working) valuationJob?.cancel()
+        _valuation.value = ValuationState.Idle
+    }
 
     fun saveApiKey(key: String?) {
         settings.apiKey = key
@@ -138,7 +233,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _scan.value = ScanState.Idle
     }
 
-    fun updateCar(car: Car) = viewModelScope.launch { dao.update(car) }
+    /**
+     * Saves an edit. If the identification changed, the car is marked for re-valuing (unless its value is manual).
+     * [manualValue] = true when the user typed the value themself.
+     */
+    fun updateCar(car: Car, manualValue: Boolean = false) = viewModelScope.launch {
+        val old = dao.byId(car.id)
+        val identityChanged = old != null && listOf(old.brand, old.castingName, old.series, old.year, old.colour, old.notes) !=
+            listOf(car.brand, car.castingName, car.series, car.year, car.colour, car.notes)
+        val saved = when {
+            manualValue -> car.copy(valueMethod = ValueMethod.MANUAL, valueSources = "", valuedAt = System.currentTimeMillis())
+            identityChanged && car.valueMethod != ValueMethod.MANUAL -> car.copy(valuedAt = null)
+            else -> car
+        }
+        dao.update(saved)
+    }
 
     fun deleteCar(car: Car) = viewModelScope.launch {
         dao.delete(car)

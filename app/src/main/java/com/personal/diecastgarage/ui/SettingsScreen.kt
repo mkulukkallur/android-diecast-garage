@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,10 +42,16 @@ fun SettingsScreen(
     opusFallback: Boolean,
     onSaveKey: (String?) -> Unit,
     onOpusFallback: (Boolean) -> Unit,
+    valueWebSearch: Boolean,
+    valueThreshold: Float,
+    onValueWebSearch: (Boolean) -> Unit,
+    onValueThreshold: (Float) -> Unit,
     onBack: () -> Unit,
 ) {
     var keyInput by remember { mutableStateOf("") }
     var fallback by remember { mutableStateOf(opusFallback) }
+    var webSearch by remember { mutableStateOf(valueWebSearch) }
+    var threshold by remember { mutableStateOf(valueThreshold) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -92,6 +99,37 @@ fun SettingsScreen(
                     )
                 }
                 Switch(checked = fallback, onCheckedChange = { fallback = it; onOpusFallback(it) })
+            }
+
+            HorizontalDivider()
+            Text("Valuation", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "\"Update values\" on the garage screen gives every new or stale car a quick estimate with Claude " +
+                    "Sonnet 5.5 (about \$0.002 per car). Values older than 90 days count as stale.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Check possibly valuable cars against web sales")
+                    Text(
+                        "Cars flagged as possibly valuable (Treasure Hunts, premium, early or rare versions) or estimated at " +
+                            "or above the amount below get a web search of recent sales (about \$0.05–0.10 per car).",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(checked = webSearch, onCheckedChange = { webSearch = it; onValueWebSearch(it) })
+            }
+            if (webSearch) {
+                Text("Also search cars estimated at or above:", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(3f, 5f, 10f, 20f).forEach { t ->
+                        FilterChip(
+                            selected = threshold == t,
+                            onClick = { threshold = t; onValueThreshold(t) },
+                            label = { Text("\$" + t.toInt()) },
+                        )
+                    }
+                }
             }
         }
     }
