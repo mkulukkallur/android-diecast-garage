@@ -1,6 +1,9 @@
 package com.personal.diecastgarage.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,9 +82,20 @@ fun GarageScreen(
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var brandFilter by rememberSaveable { mutableStateOf<String?>(null) }
-    var editing by remember { mutableStateOf<Car?>(null) }
+    var editingId by rememberSaveable { mutableStateOf<Long?>(null) }
     var sort by rememberSaveable { mutableStateOf(Sort.NEWEST) }
     var sortMenu by remember { mutableStateOf(false) }
+
+    val editing = editingId?.let { id -> cars.firstOrNull { it.id == id } }
+    if (editing != null) {
+        EditCarScreen(
+            car = editing,
+            onSave = { c, manual -> onUpdate(c, manual); editingId = null },
+            onDelete = { onDelete(editing); editingId = null },
+            onClose = { editingId = null },
+        )
+        return
+    }
 
     val brands = remember(cars) {
         cars.map { it.brand.ifBlank { "Unknown" } }.groupingBy { it }.eachCount()
@@ -186,20 +200,12 @@ fun GarageScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(shown, key = { it.id }) { car -> CarCard(car) { editing = car } }
+                    items(shown, key = { it.id }) { car -> CarCard(car) { editingId = car.id } }
                 }
             }
         }
     }
 
-    editing?.let { car ->
-        EditCarDialog(
-            car = car,
-            onSave = { c, manual -> onUpdate(c, manual); editing = null },
-            onDelete = { onDelete(car); editing = null },
-            onClose = { editing = null },
-        )
-    }
 }
 
 @Composable
@@ -242,58 +248,22 @@ private fun CarCard(car: Car, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EditCarDialog(car: Car, onSave: (Car, Boolean) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
+private fun EditCarScreen(car: Car, onSave: (Car, Boolean) -> Unit, onDelete: () -> Unit, onClose: () -> Unit) {
     val form = remember(car.id) { CarForm(car.brand, car.castingName, car.series, car.year, car.colour, car.notes) }
     fun num(d: Double?) = d?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() } ?: ""
     var low by remember(car.id) { mutableStateOf(num(car.valueLow)) }
     var high by remember(car.id) { mutableStateOf(num(car.valueHigh)) }
     val uri = LocalUriHandler.current
     var confirmDelete by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("Edit car") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AsyncImage(
-                    model = car.photoPath?.let { File(it) }, contentDescription = null,
-                    contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
-                )
-                Text("Identified by ${car.identifiedBy} (${car.confidence})", style = MaterialTheme.typography.labelSmall)
-                CarFields(form)
-                HorizontalDivider()
-                Text("Value (loose, very good, USD)", style = MaterialTheme.typography.titleSmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = low, onValueChange = { low = it }, label = { Text("Low $") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = high, onValueChange = { high = it }, label = { Text("High $") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
-                    )
-                }
-                val how = when (car.valueMethod) {
-                    "web" -> "From recent sales found on the web"
-                    "estimate" -> "Quick estimate (no web search)"
-                    "manual" -> "Set by you (not changed by valuation runs)"
-                    else -> "Not valued yet"
-                }
-                val date = car.valuedAt?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } ?: ""
-                Text(how + date, style = MaterialTheme.typography.labelSmall)
-                if (car.valueNote.isNotBlank()) Text(car.valueNote, style = MaterialTheme.typography.bodySmall)
-                car.valueSources.lines().filter { it.isNotBlank() }.forEach { link ->
-                    Text(
-                        link.removePrefix("https://").removePrefix("www.").take(60),
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
-                        textDecoration = TextDecoration.Underline,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.clickable { runCatching { uri.openUri(link) } },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
+    BackHandler(onBack = onClose)
+    FormScaffold(
+        title = "Edit car",
+        onClose = onClose,
+        closeIsBack = true,
+        topActions = { TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+        bottomBar = {
+            OutlinedButton(onClick = onClose, modifier = Modifier.weight(1f)) { Text("Cancel") }
+            Button(onClick = {
                 val lo = low.trim().replace(",", ".").removePrefix("$").toDoubleOrNull()
                 val hi = high.trim().replace(",", ".").removePrefix("$").toDoubleOrNull()
                 val manual = (lo != car.valueLow || hi != car.valueHigh) && lo != null
@@ -306,15 +276,46 @@ private fun EditCarDialog(car: Car, onSave: (Car, Boolean) -> Unit, onDelete: ()
                     else edited,
                     manual,
                 )
-            }) { Text("Save") }
+            }, modifier = Modifier.weight(1.4f)) { Text("Save") }
         },
-        dismissButton = {
-            Row {
-                TextButton(onClick = { confirmDelete = true }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
-                TextButton(onClick = onClose) { Text("Cancel") }
-            }
-        },
-    )
+    ) {
+        AsyncImage(
+            model = car.photoPath?.let { File(it) }, contentDescription = null,
+            contentScale = ContentScale.Fit, modifier = Modifier.fillMaxWidth().aspectRatio(4f / 3f),
+        )
+        Text("Identified by ${car.identifiedBy} (${car.confidence})", style = MaterialTheme.typography.labelSmall)
+        CarFields(form)
+        HorizontalDivider()
+        Text("Value (loose, very good, USD)", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = low, onValueChange = { low = it }, label = { Text("Low $") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = high, onValueChange = { high = it }, label = { Text("High $") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(1f),
+            )
+        }
+        val how = when (car.valueMethod) {
+            "web" -> "From recent sales found on the web"
+            "estimate" -> "Quick estimate (no web search)"
+            "manual" -> "Set by you (not changed by valuation runs)"
+            else -> "Not valued yet"
+        }
+        val date = car.valuedAt?.let { " · " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } ?: ""
+        Text(how + date, style = MaterialTheme.typography.labelSmall)
+        if (car.valueNote.isNotBlank()) Text(car.valueNote, style = MaterialTheme.typography.bodySmall)
+        car.valueSources.lines().filter { it.isNotBlank() }.forEach { link ->
+            Text(
+                link.removePrefix("https://").removePrefix("www.").take(60),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                textDecoration = TextDecoration.Underline,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable { runCatching { uri.openUri(link) } },
+            )
+        }
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },

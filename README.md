@@ -13,7 +13,7 @@ Photograph one or more cars; Claude identifies each one; you confirm, edit or sk
    **Claude Opus 5.5** with Sonnet's guess as a hint. Opus's answer replaces Sonnet's when it is at least as
    confident. If Sonnet finds no cars at all, or its answer is unusable, Opus scans the whole photo.
    This step can be turned off in Settings.
-3. Each car is shown in its own dialog (crop, confidence, who identified it, editable fields):
+3. Each car is shown on its own screen, with Skip and Add pinned at the bottom (crop, confidence, who identified it, editable fields):
    **Add to garage**, **Skip** or **Stop**.
 
 Requests also turn on Anthropic's server-side refusal fallback (`fallbacks: "default"`), so a request a safety

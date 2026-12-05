@@ -1,16 +1,12 @@
 package com.personal.diecastgarage.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,7 +46,7 @@ fun ScanStateDialogs(
                 }
             },
         )
-        is ScanState.Reviewing -> ReviewDialog(state, onReview, onCancelReview)
+        is ScanState.Reviewing -> Unit // full screen, shown by MainActivity
         is ScanState.Done -> AlertDialog(
             onDismissRequest = onDismiss,
             confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
@@ -66,9 +62,9 @@ fun ScanStateDialogs(
     }
 }
 
-/** One dialog per detected car: Add (with any edits) or Skip. */
+/** Full screen per detected car: Add (with any edits) or Skip, with the buttons pinned to the bottom. */
 @Composable
-private fun ReviewDialog(
+fun ReviewScreen(
     state: ScanState.Reviewing,
     onReview: (com.personal.diecastgarage.scan.CarGuess?) -> Unit,
     onCancel: () -> Unit,
@@ -77,44 +73,36 @@ private fun ReviewDialog(
     val g = pending.guess
     // New form for each car (keyed by index).
     val form = remember(state.index, g) { CarForm(g.brand, g.castingName, g.series, g.year, g.colour, g.notes) }
-    AlertDialog(
-        onDismissRequest = {},
-        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
-        modifier = Modifier.padding(16.dp),
-        title = { Text("Car ${state.index + 1} of ${state.cars.size}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Image(
-                    bitmap = remember(state.index) { pending.crop.asImageBitmap() },
-                    contentDescription = "Photo of the detected car",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
-                )
-                ConfidenceBadge(g.confidence, g.identifiedBy)
-                if (g.confidence.needsSecondOpinion) {
-                    Text(
-                        "Check the details below before adding.",
-                        style = MaterialTheme.typography.bodySmall,
+    BackHandler(onBack = onCancel)
+    FormScaffold(
+        title = "Car ${state.index + 1} of ${state.cars.size}",
+        onClose = onCancel,
+        topActions = { TextButton(onClick = onCancel) { Text("Stop") } },
+        bottomBar = {
+            OutlinedButton(onClick = { onReview(null) }, modifier = Modifier.weight(1f)) { Text("Skip") }
+            Button(
+                onClick = {
+                    onReview(
+                        g.copy(
+                            brand = form.brand.trim(), castingName = form.castingName.trim(), series = form.series.trim(),
+                            year = form.year.trim(), colour = form.colour.trim(), notes = form.notes.trim(),
+                        )
                     )
-                }
-                CarFields(form)
-            }
+                },
+                modifier = Modifier.weight(1.4f),
+            ) { Text("Add to garage") }
         },
-        confirmButton = {
-            Button(onClick = {
-                onReview(
-                    g.copy(
-                        brand = form.brand.trim(), castingName = form.castingName.trim(), series = form.series.trim(),
-                        year = form.year.trim(), colour = form.colour.trim(), notes = form.notes.trim(),
-                    )
-                )
-            }) { Text("Add to garage") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onCancel) { Text("Stop") }
-                OutlinedButton(onClick = { onReview(null) }) { Text("Skip") }
-            }
-        },
-    )
+    ) {
+        Image(
+            bitmap = remember(state.index) { pending.crop.asImageBitmap() },
+            contentDescription = "Photo of the detected car",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp),
+        )
+        ConfidenceBadge(g.confidence, g.identifiedBy)
+        if (g.confidence.needsSecondOpinion) {
+            Text("Check the details below before adding.", style = MaterialTheme.typography.bodyMedium)
+        }
+        CarFields(form)
+    }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.personal.diecastgarage.ui.GarageScreen
+import com.personal.diecastgarage.ui.ReviewScreen
 import com.personal.diecastgarage.ui.ScanStateDialogs
 import com.personal.diecastgarage.ui.SettingsScreen
 import com.personal.diecastgarage.ui.ValuationDialogs
@@ -55,7 +56,10 @@ class MainActivity : ComponentActivity() {
                     if (uri != null) vm.scanPhoto(uri)
                 }
 
-                if (showSettings) {
+                val reviewing = scan as? ScanState.Reviewing
+                if (reviewing != null) {
+                    ReviewScreen(reviewing, onReview = vm::review, onCancel = vm::cancelReview)
+                } else if (showSettings) {
                     BackHandler { showSettings = false }
                     SettingsScreen(
                         hasKey = hasKey,
